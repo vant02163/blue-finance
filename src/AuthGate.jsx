@@ -16,63 +16,143 @@ export default function AuthGate({ children }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  // Trạng thái xác thực hai lớp
+  const [mfaStatus, setMfaStatus] = useState("checking");
+  const [authFlow, setAuthFlow] = useState("normal");
+  const [recoveryStep, setRecoveryStep] = useState("mfa");
+  const [mfaFactorId, setMfaFactorId] = useState("");
+  const [mfaQrCode, setMfaQrCode] = useState("");
+  const [mfaSecret, setMfaSecret] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaChallengeId, setMfaChallengeId] = useState("");
+  const [mfaFactors, setMfaFactors] = useState([]);
+
   const [entering, setEntering] = useState(false);
   const [entryFinished, setEntryFinished] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
   const previousSession = useRef(null);
+  const mfaCheckPromise = useRef(null);
 
-  // Theo dõi trạng thái đăng nhập Supabase
-  useEffect(() => {
-    let mounted = true;
+// Theo dõi trạng thái đăng nhập Supabase
+useEffect(() => {
+  let mounted = true;
 
-    async function loadSession() {
-      const { data, error } = await supabase.auth.getSession();
+  const {
+    data: { subscription },
+  } = supabase.auth.onAuthStateChange((event, newSession) => {
+    if (!mounted) return;
 
-      if (!mounted) return;
-
-      if (error) {
-        setError("Không thể kiểm tra phiên đăng nhập. Vui lòng tải lại trang.");
-      }
-
-      const currentSession = data?.session ?? null;
-
-      previousSession.current = currentSession;
-      setSession(currentSession);
-      setLoading(false);
+    if (event === "SIGNED_OUT" && previousSession.current) {
+      setEntering(false);
+      setEntryFinished(false);
+      setMfaStatus("checking");
+      setAuthFlow("normal");
+      setRecoveryStep("mfa");
+      setMfaFactorId("");
+      setMfaQrCode("");
+      setMfaSecret("");
+      setMfaCode("");
+      setMfaChallengeId("");
+      setMfaFactors([]);
+      mfaCheckPromise.current = null;
+      setLeaving(true);
     }
 
-    loadSession();
+    if (event === "SIGNED_IN" && newSession) {
+      setLeaving(false);
+      setEntryFinished(false);
+      setEntering(false);
+      setAuthFlow("normal");
+      setRecoveryStep("mfa");
+      setMfaStatus("verified");
+      setMfaFactors([]);
+      setMfaFactorId("");
+      setMfaChallengeId("");
+      setMfaCode("");
+      setError("");
+      setMessage("");
+    }
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, newSession) => {
-      if (!mounted) return;
+    // Supabase emite sự kiện này sau khi người dùng mở liên kết khôi phục.
+    if (event === "PASSWORD_RECOVERY" && newSession) {
+      setLeaving(false);
+      setEntering(false);
+      setEntryFinished(false);
+      setAuthFlow("recovery");
+      setRecoveryStep("mfa");
+      setMfaStatus("checking");
+      setMfaFactors([]);
+      setMfaFactorId("");
+      setMfaChallengeId("");
+      setMfaCode("");
+      setPassword("");
+      setConfirmPassword("");
+      setError("");
+      setMessage("");
+    }
 
-      // Khi đăng xuất thành công
-      if (event === "SIGNED_OUT" && previousSession.current) {
-        setEntering(false);
-        setEntryFinished(false);
-        setLeaving(true);
-      }
+    previousSession.current = newSession;
+    setSession(newSession);
+  });
 
-      // Khi đăng nhập thành công
-      if (event === "SIGNED_IN" && newSession) {
-        setLeaving(false);
-        setEntryFinished(false);
-        setEntering(true);
-      }
+  async function loadSession() {
+    const { data, error } = await supabase.auth.getSession();
 
-      previousSession.current = newSession;
-      setSession(newSession);
-    });
+    if (!mounted) return;
 
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, []);
+    if (error) {
+      setError("Không thể kiểm tra phiên đăng nhập. Vui lòng tải lại trang.");
+    }
 
+    const currentSession = data?.session ?? null;
+    previousSession.current = currentSession;
+    setSession(currentSession);
+    setLoading(false);
+  }
+
+  loadSession();
+
+  return () => {
+    mounted = false;
+    subscription.unsubscribe();
+  };
+}, []);
+
+// Chỉ yêu cầu MFA trong luồng khôi phục mật khẩu.
+// Đăng nhập thông thường không bị yêu cầu nhập OTP.
+useEffect(() => {
+  if (!session?.access_token) {
+    setMfaStatus("checking");
+    return;
+  }
+
+  if (authFlow !== "recovery" || recoveryStep !== "mfa") {
+    if (authFlow === "normal") setMfaStatus("verified");
+    return;
+  }
+
+  let cancelled = false;
+
+  async function verifyRecoveryMFA() {
+    try {
+      setMfaStatus("checking");
+      await checkMFA(session);
+      if (cancelled) return;
+    } catch (err) {
+      if (cancelled) return;
+      console.error("Recovery MFA error:", err);
+      setError(getAuthError(err));
+      setMfaStatus("error");
+    }
+  }
+
+  verifyRecoveryMFA();
+
+  return () => {
+    cancelled = true;
+  };
+}, [session?.access_token, authFlow, recoveryStep]);
 
   // Tự động đăng xuất sau 15 phút không hoạt động
   useEffect(() => {
@@ -215,6 +295,176 @@ export default function AuthGate({ children }) {
 
     return () => clearTimeout(timer);
   }, [leaving]);
+// Kiểm tra và phân loại trạng thái MFA
+async function checkMFA(currentSession) {
+  if (!currentSession?.access_token) {
+    setMfaStatus("checking");
+    return;
+  }
+
+  if (mfaCheckPromise.current) {
+    return mfaCheckPromise.current;
+  }
+
+  const task = (async () => {
+    setBusy(true);
+    setError("");
+
+    try {
+      const { data, error: factorsError } =
+        await supabase.auth.mfa.listFactors();
+      if (factorsError) throw factorsError;
+      console.table(
+        (data?.all || []).map((factor) => ({
+          id: factor.id,
+          type: factor.factor_type,
+          name: factor.friendly_name,
+          status: factor.status,
+        }))
+      );
+
+console.log("TOTP factors:", data?.totp || []);
+      const totpFactors = data?.totp || [];
+      const verifiedFactors = totpFactors.filter(
+        (factor) => factor.status === "verified"
+      );
+
+      if (verifiedFactors.length > 0) {
+        const factor = verifiedFactors[0];
+
+        setMfaFactors(verifiedFactors);
+        setMfaFactorId(factor.id);
+
+        // Challenge sẽ được tạo mới khi người dùng bấm xác minh OTP.
+        setMfaChallengeId("");
+        setMfaQrCode("");
+        setMfaSecret("");
+        setMfaCode("");
+        setMfaStatus("challenge");
+        return;
+      }
+
+      setMfaFactors([]);
+      setMfaFactorId("");
+      setMfaQrCode("");
+      setMfaSecret("");
+      setMfaChallengeId("");
+      setMfaCode("");
+      setError(
+        "Tài khoản chưa có phương thức Authenticator đã kích hoạt. Không thể xác minh khôi phục mật khẩu bằng OTP."
+      );
+      setMfaStatus("error");
+    } catch (err) {
+      console.error("MFA check error:", err);
+      setError(getAuthError(err));
+      setMfaStatus("error");
+    } finally {
+      setBusy(false);
+    }
+  })();
+
+  mfaCheckPromise.current = task;
+  try {
+    await task;
+  } finally {
+    mfaCheckPromise.current = null;
+  }
+}
+
+function handleMfaFactorChange(event) {
+  const nextFactorId = event.target.value;
+
+  if (!nextFactorId || nextFactorId === mfaFactorId) return;
+
+  setMfaFactorId(nextFactorId);
+  setMfaChallengeId("");
+  setMfaCode("");
+  setError("");
+}
+
+async function handleVerifyMFA(event) {
+  event.preventDefault();
+  setError("");
+
+  const code = mfaCode.replace(/\D/g, "");
+  if (!/^\d{6}$/.test(code)) {
+    setError("Vui lòng nhập đúng mã xác thực gồm 6 chữ số.");
+    return;
+  }
+  if (!mfaFactorId) {
+    setError("Không tìm thấy thiết bị xác thực. Vui lòng thử lại.");
+    setMfaStatus("error");
+    return;
+  }
+
+  setBusy(true);
+  try {
+    const { data: challengeData, error: challengeError } =
+      await supabase.auth.mfa.challenge({ factorId: mfaFactorId });
+
+    if (challengeError) throw challengeError;
+
+    const challengeId = challengeData.id;
+    setMfaChallengeId(challengeId);
+
+    const { error: verifyError } = await supabase.auth.mfa.verify({
+      factorId: mfaFactorId,
+      challengeId,
+      code,
+    });
+    if (verifyError) throw verifyError;
+
+    const { data: assuranceData, error: assuranceError } =
+      await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (assuranceError) throw assuranceError;
+
+    if (assuranceData?.currentLevel !== "aal2") {
+      throw new Error("Chưa xác minh được lớp bảo mật thứ hai. Vui lòng thử lại.");
+    }
+
+    setMfaStatus("verified");
+    setMfaQrCode("");
+    setMfaSecret("");
+    setMfaCode("");
+    setMfaChallengeId("");
+
+    if (authFlow === "recovery") {
+      setRecoveryStep("password");
+      setPassword("");
+      setConfirmPassword("");
+      setShowPassword(false);
+      setError("");
+      setMessage("Đã xác minh OTP. Vui lòng đặt mật khẩu mới.");
+    } else {
+      setLeaving(false);
+      setEntryFinished(false);
+      setEntering(true);
+    }
+  } catch (err) {
+    console.error("MFA verification error:", err);
+    setError(getAuthError(err));
+    setMfaCode("");
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handleMfaRetry() {
+  setError("");
+  setMfaStatus("checking");
+  await checkMFA(session);
+}
+
+async function handleMfaSignOut() {
+  setBusy(true);
+  try {
+    await supabase.auth.signOut({ scope: "local" });
+  } catch (err) {
+    setError(getAuthError(err));
+  } finally {
+    setBusy(false);
+  }
+}
 
   // Đăng nhập
   async function handleLogin(event) {
@@ -250,6 +500,8 @@ localStorage.setItem(
       setLeaving(false);
       setEntryFinished(false);
       setEntering(true);
+      setAuthFlow("normal");
+      setMfaStatus("verified");
     } catch (err) {
       setError(getAuthError(err));
     } finally {
@@ -296,6 +548,8 @@ localStorage.setItem(
         setLeaving(false);
         setEntryFinished(false);
         setEntering(true);
+        setAuthFlow("normal");
+        setMfaStatus("verified");
       } else {
         setMessage(
           "Tài khoản đã được tạo. Vui lòng kiểm tra email để xác nhận tài khoản trước khi đăng nhập.",
@@ -340,6 +594,56 @@ localStorage.setItem(
     }
   }
 
+  // Đặt mật khẩu mới sau khi đã xác minh OTP trong luồng khôi phục.
+  async function handleResetPassword(event) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+
+    if (authFlow !== "recovery" || recoveryStep !== "password") {
+      setError("Phiên khôi phục không hợp lệ. Vui lòng mở lại liên kết trong email.");
+      return;
+    }
+
+    if (!password || !confirmPassword) {
+      setError("Vui lòng nhập đầy đủ mật khẩu mới.");
+      return;
+    }
+
+    if (password.length < 6) {
+      setError("Mật khẩu cần có ít nhất 6 ký tự.");
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setError("Mật khẩu xác nhận không khớp.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({
+        password,
+      });
+      if (updateError) throw updateError;
+
+      setMessage("Đổi mật khẩu thành công. Vui lòng đăng nhập lại.");
+      await supabase.auth.signOut({ scope: "local" });
+
+      setAuthFlow("normal");
+      setRecoveryStep("mfa");
+      setMode("login");
+      setPassword("");
+      setConfirmPassword("");
+      setMfaStatus("checking");
+    } catch (err) {
+      console.error("Password recovery update error:", err);
+      setError(getAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // Đang kiểm tra phiên đăng nhập
   if (loading) {
     return (
@@ -355,9 +659,14 @@ localStorage.setItem(
 
   // Đã đăng nhập và hiệu ứng đi vào hoàn tất
 // Chỉ vào giao diện chính sau khi hiệu ứng đăng nhập kết thúc
-    if (session && (!entering || entryFinished)) {
-      return children;
-    }
+if (
+  session &&
+  authFlow === "normal" &&
+  mfaStatus === "verified" &&
+  (!entering || entryFinished)
+) {
+  return children;
+}
 
   return (
     <>
@@ -401,16 +710,309 @@ localStorage.setItem(
           {/* TIÊU ĐỀ */}
           <div className="finance-heading">
             <h1>
-              {mode === "login" ? "Chào mừng trở lại!" : "Tạo tài khoản"}
+              {session
+                ? authFlow === "recovery"
+                  ? recoveryStep === "mfa"
+                    ? "Xác minh khôi phục mật khẩu"
+                    : "Đặt mật khẩu mới"
+                  : "Đang mở FINANCE"
+                : mode === "login" ? "Chào mừng trở lại!" : "Tạo tài khoản"}
             </h1>
 
             <p>
-              {mode === "login"
-                ? "Đăng nhập để tiếp tục quản lý tài chính của bạn."
-                : "Bắt đầu quản lý tài chính cá nhân của bạn."}
+              {session
+                ? authFlow === "recovery"
+                  ? recoveryStep === "mfa"
+                    ? "Nhập mã 6 chữ số từ ứng dụng Authenticator đã liên kết với tài khoản."
+                    : "Tạo mật khẩu mới để hoàn tất khôi phục tài khoản."
+                  : "Đăng nhập thành công. Đang chuẩn bị không gian tài chính của bạn."
+                : mode === "login"
+                  ? "Đăng nhập để tiếp tục quản lý tài chính của bạn."
+                  : "Bắt đầu quản lý tài chính cá nhân của bạn."}
             </p>
           </div>
 
+          {session ? (
+            authFlow === "recovery" ? (
+              <div className="finance-form">
+                {recoveryStep === "mfa" && mfaStatus === "checking" && (
+                  <div className="finance-loading-inline">
+                    <div className="finance-loading-spinner" />
+                    <span>Đang kiểm tra Authenticator đã liên kết...</span>
+                  </div>
+                )}
+
+                {recoveryStep === "mfa" && mfaStatus === "challenge" && (
+                  <form className="finance-form" onSubmit={handleVerifyMFA}>
+                    <div className="finance-mfa-icon">🔐</div>
+                    <p className="finance-mfa-description">
+                      Mở ứng dụng Authenticator đã liên kết với tài khoản và nhập mã đang hiển thị.
+                    </p>
+
+                    {mfaFactors.length > 1 && (
+                      <div className="finance-field">
+                        <label htmlFor="finance-mfa-factor">Chọn thiết bị xác thực</label>
+                        <div className="finance-input-wrap">
+                          <select
+                            id="finance-mfa-factor"
+                            value={mfaFactorId}
+                            onChange={handleMfaFactorChange}
+                            disabled={busy}
+                            style={{
+                              width: "100%",
+                              height: "100%",
+                              border: 0,
+                              outline: "none",
+                              background: "transparent",
+                              color: "#33302e",
+                              fontSize: "13px",
+                            }}
+                          >
+                            {mfaFactors.map((factor, index) => (
+                              <option key={factor.id} value={factor.id}>
+                                {factor.friendly_name || `Authenticator ${index + 1}`}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="finance-field">
+                      <label htmlFor="finance-recovery-mfa-code">Mã xác thực 6 chữ số</label>
+                      <div className="finance-input-wrap">
+                        <input
+                          id="finance-recovery-mfa-code"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          placeholder="Nhập mã 6 số"
+                          value={mfaCode}
+                          onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                          maxLength={6}
+                          required
+                          autoFocus
+                        />
+                      </div>
+                    </div>
+                    {error && <div className="finance-alert finance-alert-error"><span>!</span>{error}</div>}
+                    <button className="finance-submit" type="submit" disabled={busy}>
+                      {busy ? "Đang xác minh..." : "Xác minh OTP"}
+                    </button>
+                  </form>
+                )}
+
+                {recoveryStep === "mfa" && mfaStatus === "error" && (
+                  <>
+                    {error && <div className="finance-alert finance-alert-error"><span>!</span>{error}</div>}
+                    <button className="finance-submit" type="button" onClick={handleMfaRetry} disabled={busy}>
+                      {busy ? "Đang thử lại..." : "Kiểm tra lại"}
+                    </button>
+                  </>
+                )}
+
+                {recoveryStep === "password" && (
+                  <form className="finance-form" onSubmit={handleResetPassword}>
+                    <div className="finance-field">
+                      <label htmlFor="finance-new-password">Mật khẩu mới</label>
+                      <div className="finance-input-wrap">
+                        <input
+                          id="finance-new-password"
+                          type={showPassword ? "text" : "password"}
+                          placeholder="Nhập mật khẩu mới"
+                          value={password}
+                          onChange={(event) => setPassword(event.target.value)}
+                          autoComplete="new-password"
+                          required
+                        />
+                        <button
+                          type="button"
+                          className="finance-eye-button"
+                          onClick={() => setShowPassword((value) => !value)}
+                          aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                        >
+                          {showPassword ? "Ẩn" : "Hiện"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="finance-field">
+                      <label htmlFor="finance-new-confirm-password">Xác nhận mật khẩu mới</label>
+                      <div className="finance-input-wrap">
+                        <input
+                          id="finance-new-confirm-password"
+                          type={showPassword ? "text" : "password"}
+                          placeholder="Nhập lại mật khẩu mới"
+                          value={confirmPassword}
+                          onChange={(event) => setConfirmPassword(event.target.value)}
+                          autoComplete="new-password"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    {error && <div className="finance-alert finance-alert-error"><span>!</span>{error}</div>}
+                    {message && <div className="finance-alert finance-alert-success"><span>✓</span>{message}</div>}
+                    <button className="finance-submit" type="submit" disabled={busy}>
+                      {busy ? "Đang cập nhật..." : "Lưu mật khẩu mới"}
+                    </button>
+                    <button
+                      type="button"
+                      className="finance-mfa-signout"
+                      onClick={handleMfaSignOut}
+                      disabled={busy}
+                    >
+                      Hủy khôi phục và đăng xuất
+                    </button>
+                  </form>
+                )}
+
+                {recoveryStep === "mfa" && (
+                  <button
+                    type="button"
+                    className="finance-mfa-signout"
+                    onClick={handleMfaSignOut}
+                    disabled={busy}
+                  >
+                    Đăng xuất
+                  </button>
+                )}
+              </div>
+            ) : (
+            <div className="finance-form">
+              {mfaStatus === "checking" && (
+                <div className="finance-loading-inline">
+                  <div className="finance-loading-spinner" />
+                  <span>Đang kiểm tra phương thức xác thực...</span>
+                </div>
+              )}
+
+              {mfaStatus === "enroll" && (
+                <>
+                  <p className="finance-mfa-description">
+                    Mở Google Authenticator, Microsoft Authenticator hoặc ứng dụng TOTP tương thích,
+                    sau đó quét mã QR bên dưới.
+                  </p>
+                  <div className="finance-mfa-qr">
+                    <img
+                      src={mfaQrCode.startsWith("data:")
+                        ? mfaQrCode
+                        : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(mfaQrCode)}`}
+                      alt="Mã QR thiết lập FINANCE Authenticator"
+                    />
+                  </div>
+                  <div className="finance-mfa-secret">
+                    <label>Khóa thiết lập thủ công</label>
+                    <code>{mfaSecret}</code>
+                  </div>
+                  <form className="finance-form" onSubmit={handleVerifyMFA}>
+                    <div className="finance-field">
+                      <label htmlFor="finance-mfa-code">Mã xác thực 6 chữ số</label>
+                      <div className="finance-input-wrap">
+                        <input
+                          id="finance-mfa-code"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          placeholder="Nhập mã 6 số"
+                          value={mfaCode}
+                          onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                          maxLength={6}
+                          required
+                        />
+                      </div>
+                    </div>
+                    {error && <div className="finance-alert finance-alert-error"><span>!</span>{error}</div>}
+                    <button className="finance-submit" type="submit" disabled={busy}>
+                      {busy ? "Đang xác minh..." : "Kích hoạt xác thực"}
+                    </button>
+                  </form>
+                </>
+              )}
+
+              {mfaStatus === "challenge" && (
+                <form className="finance-form" onSubmit={handleVerifyMFA}>
+                  <div className="finance-mfa-icon">🔐</div>
+                  <p className="finance-mfa-description">
+                    Mở ứng dụng Authenticator đã liên kết với tài khoản và nhập mã đang hiển thị.
+                  </p>
+
+                  {mfaFactors.length > 1 && (
+                    <div className="finance-field">
+                      <label htmlFor="finance-mfa-factor">
+                        Chọn thiết bị xác thực
+                      </label>
+                      <div className="finance-input-wrap">
+                        <select
+                          id="finance-mfa-factor"
+                          value={mfaFactorId}
+                          onChange={handleMfaFactorChange}
+                          disabled={busy}
+                          style={{
+                            width: "100%",
+                            height: "100%",
+                            border: 0,
+                            outline: "none",
+                            background: "transparent",
+                            color: "#33302e",
+                            fontSize: "13px",
+                          }}
+                        >
+                          {mfaFactors.map((factor, index) => (
+                            <option key={factor.id} value={factor.id}>
+                              {factor.friendly_name || `Authenticator ${index + 1}`}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="finance-field">
+                    <label htmlFor="finance-mfa-code">Mã xác thực 6 chữ số</label>
+                    <div className="finance-input-wrap">
+                      <input
+                        id="finance-mfa-code"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        placeholder="Nhập mã 6 số"
+                        value={mfaCode}
+                        onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                        maxLength={6}
+                        required
+                        autoFocus
+                      />
+                    </div>
+                  </div>
+                  {error && <div className="finance-alert finance-alert-error"><span>!</span>{error}</div>}
+                  <button className="finance-submit" type="submit" disabled={busy}>
+                    {busy ? "Đang xác minh..." : "Xác minh và tiếp tục"}
+                  </button>
+                </form>
+              )}
+
+              {mfaStatus === "error" && (
+                <>
+                  {error && <div className="finance-alert finance-alert-error"><span>!</span>{error}</div>}
+                  <button className="finance-submit" type="button" onClick={handleMfaRetry} disabled={busy}>
+                    {busy ? "Đang thử lại..." : "Thử kiểm tra lại"}
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                className="finance-mfa-signout"
+                onClick={handleMfaSignOut}
+                disabled={busy}
+              >
+                Đăng xuất
+              </button>
+            </div>
+            )
+          ) : (
+            <>
           {/* TAB ĐĂNG NHẬP / ĐĂNG KÝ */}
           <div className="finance-tabs">
             <button
@@ -629,7 +1231,8 @@ localStorage.setItem(
               {!busy && <span className="finance-submit-arrow">→</span>}
             </button>
           </form>
-
+            </>
+          )}
           {/* BẢO MẬT */}
           <div className="finance-divider">
             <span />
@@ -733,6 +1336,10 @@ function getAuthError(error) {
 
   if (message.includes("rate limit")) {
     return "Bạn thao tác quá nhiều lần. Vui lòng thử lại sau.";
+  }
+
+  if (message.includes("insufficient_aal")) {
+    return "Phiên khôi phục chưa đạt mức bảo mật cần thiết. Vui lòng xác minh OTP rồi thử lại.";
   }
 
   if (message.includes("network")) {
@@ -1559,4 +2166,84 @@ const globalStyles = `
       transition-duration: 0.01ms !important;
     }
   }
+
+    .finance-mfa-description {
+      margin: 0;
+      color: #77716c;
+      font-size: 12px;
+      line-height: 1.6;
+      text-align: center;
+    }
+
+    .finance-mfa-qr {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      background: #fff;
+      border: 1px solid #eee5dd;
+      border-radius: 14px;
+    }
+
+    .finance-mfa-qr img {
+      display: block;
+      width: min(100%, 210px);
+      height: auto;
+      aspect-ratio: 1;
+    }
+
+    .finance-mfa-secret {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #fff8f2;
+      overflow-wrap: anywhere;
+    }
+
+    .finance-mfa-secret label {
+      color: #7b6252;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .finance-mfa-secret code {
+      color: #9d4817;
+      font-size: 12px;
+      letter-spacing: 1px;
+      user-select: all;
+    }
+
+    .finance-mfa-icon {
+      text-align: center;
+      font-size: 30px;
+    }
+
+    .finance-mfa-signout {
+      display: block;
+      margin: 12px auto 0;
+      padding: 8px 16px;
+      border: 0;
+      background: transparent;
+      color: #9b6250;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .finance-mfa-signout:hover {
+      color: #A8400C;
+      text-decoration: underline;
+    }
+
+    .finance-loading-inline {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 24px 0;
+      color: #82766d;
+      font-size: 12px;
+    }
+
 `;

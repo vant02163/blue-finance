@@ -1,9 +1,10 @@
-
 import { createClient } from "@supabase/supabase-js";
 
 /**
  * Xác thực người dùng từ Access Token của Supabase.
- * Chỉ sử dụng ở backend, không sử dụng trong React.
+ * Cho phép phiên AAL1 và AAL2.
+ * Quyền truy cập dữ liệu vẫn được kiểm tra riêng
+ * trong familyAccess.js.
  */
 export async function getAuthenticatedUser(req) {
   const authorization = req.headers.authorization;
@@ -51,7 +52,7 @@ export async function getAuthenticatedUser(req) {
     }
   );
 
-  // 4. Yêu cầu Supabase xác minh token
+  // 4. Yêu cầu Supabase xác minh token và người dùng
   const { data, error } = await supabase.auth.getUser(
     accessToken
   );
@@ -64,6 +65,44 @@ export async function getAuthenticatedUser(req) {
     throw authError;
   }
 
-  // 5. Trả về thông tin người dùng đã được xác minh
+  // 5. Kiểm tra mức xác thực của access token
+  const {
+    data: assuranceData,
+    error: assuranceError,
+  } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel(
+    accessToken
+  );
+
+  if (assuranceError || !assuranceData) {
+    console.error(
+      "MFA assurance check error:",
+      assuranceError?.message
+    );
+
+    const authError = new Error(
+      "Không thể xác minh trạng thái bảo mật. Vui lòng thử lại."
+    );
+    authError.status = 503;
+    throw authError;
+  }
+
+  const currentLevel = assuranceData.currentLevel;
+
+  // 6. Cho phép đăng nhập thông thường (AAL1)
+  // và đăng nhập đã xác minh MFA (AAL2).
+  // Supabase có thể trả null tương đương AAL1.
+  if (
+    currentLevel !== null &&
+    currentLevel !== "aal1" &&
+    currentLevel !== "aal2"
+  ) {
+    const authError = new Error(
+      "Mức xác thực tài khoản không hợp lệ."
+    );
+    authError.status = 403;
+    throw authError;
+  }
+
+  // 7. Trả về người dùng đã được Supabase xác minh
   return data.user;
 }
