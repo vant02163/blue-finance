@@ -39,6 +39,7 @@ import {
     TrendingUp,
     TrendingDown,
     Eye,
+    EyeOff,
     Target,
     AlertTriangle,
     CheckCircle2,
@@ -560,6 +561,9 @@ export default function App() {
     ======================================================= */
     const [newPassword, setNewPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
+
+    const [showNewPassword, setShowNewPassword] = useState(false);
+    const [showConfirmPassword, setShowConfirmPassword] = useState(false);
     const [passwordSaving, setPasswordSaving] = useState(false);
     const [passwordMessage, setPasswordMessage] = useState("");
     const [passwordMessageType, setPasswordMessageType] = useState("");
@@ -3005,54 +3009,135 @@ export default function App() {
                     <PanelTitle title="Đổi mật khẩu" subtitle="Cập nhật mật khẩu đăng nhập"/>
 
                     <form className="form" onSubmit={handleChangePassword}>
-                      <FormField label="Mật khẩu mới">
-                        <input type="password" minLength="8" placeholder="Nhập mật khẩu mới" value={newPassword} onChange={(event) => setNewPassword(event.target.value)}/>
-                      </FormField>
+<FormField label="Mật khẩu mới">
+  <div style={{ position: "relative" }}>
+    <input
+      type={showNewPassword ? "text" : "password"}
+      minLength="8"
+      placeholder="Nhập mật khẩu mới"
+      value={newPassword}
+      onChange={(event) => setNewPassword(event.target.value)}
+      style={{ paddingRight: "46px", width: "100%" }}
+    />
 
-                      <FormField label="Xác nhận mật khẩu mới">
-                        <input type="password" minLength="8" placeholder="Nhập lại mật khẩu mới" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)}/>
-                      </FormField>
+    <button
+      type="button"
+      onClick={() => setShowNewPassword((prev) => !prev)}
+      aria-label={showNewPassword ? "Ẩn mật khẩu mới" : "Hiện mật khẩu mới"}
+      style={{
+        position: "absolute",
+        right: "12px",
+        top: "50%",
+        transform: "translateY(-50%)",
+        border: "none",
+        background: "transparent",
+        padding: "4px",
+        cursor: "pointer",
+        display: "flex",
+        alignItems: "center",
+        color: "inherit",
+      }}
+    >
+      {showNewPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+    </button>
+  </div>
+</FormField>
 
-                      <button type="submit" className="primary-button" disabled={passwordSaving}>
-                        <KeyRound size={18}/>
-                        {passwordSaving ? "ĐANG CẬP NHẬT..." : "ĐỔI MẬT KHẨU"}
-                      </button>
+<FormField label="Xác nhận mật khẩu mới">
+  <div style={{ position: "relative" }}>
+    <input
+      type={showConfirmPassword ? "text" : "password"}
+      minLength="8"
+      placeholder="Nhập lại mật khẩu mới"
+      value={confirmPassword}
+      onChange={(event) => setConfirmPassword(event.target.value)}
+      style={{ paddingRight: "46px", width: "100%" }}
+    />
 
-                      {passwordMessage && (<div className={`profile-message ${passwordMessageType}`}>
-                          {passwordMessageType === "success" ? (<CheckCircle2 size={17}/>) : (<AlertTriangle size={17}/>)}
-                          <span>{passwordMessage}</span>
-                        </div>)}
-                    </form>
-                  </section>
+    <button
+      type="button"
+      onClick={() => setShowConfirmPassword((prev) => !prev)}
+      aria-label={showConfirmPassword ? "Ẩn xác nhận mật khẩu" : "Hiện xác nhận mật khẩu"}
+      style={{
+        position: "absolute",
+        right: "12px",
+        top: "50%",
+        transform: "translateY(-50%)",
+        border: "none",
+        background: "transparent",
+        padding: "4px",
+        cursor: "pointer",
+        display: "flex",
+        alignItems: "center",
+        color: "inherit",
+      }}
+    >
+      {showConfirmPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+    </button>
+  </div>
+</FormField>
 
-                  <section className="panel profile-backup-section">
-                    <PanelTitle title="Sao lưu dữ liệu" subtitle="Xuất toàn bộ dữ liệu ra file JSON để lưu trữ, hoặc nhập lại từ file đã sao lưu"/>
+<button type="submit" className="primary-button" disabled={passwordSaving}>
+  <KeyRound size={18} />
+  {passwordSaving ? "ĐANG CẬP NHẬT..." : "ĐỔI MẬT KHẨU"}
+</button>
 
-                    <div className="backup-actions-row">
-                      <button type="button" className="primary-button" onClick={exportData}>
-                        <Download size={18}/>
-                        XUẤT DỮ LIỆU (.JSON)
-                      </button>
+{passwordMessage && (
+  <div className={`profile-message ${passwordMessageType}`}>
+    {passwordMessageType === "success" ? (
+      <CheckCircle2 size={17} />
+    ) : (
+      <AlertTriangle size={17} />
+    )}
+    <span>{passwordMessage}</span>
+  </div>
+)}
+</form>
+</section>
 
-                      <button type="button" className="secondary-button" onClick={triggerImportFile}>
-                        <Upload size={18}/>
-                        NHẬP DỮ LIỆU TỪ FILE
-                      </button>
+<section className="panel profile-backup-section">
+  <PanelTitle
+    title="Sao lưu dữ liệu"
+    subtitle="Xuất toàn bộ dữ liệu ra file JSON để lưu trữ, hoặc nhập lại từ file đã sao lưu"
+  />
 
-                      <input ref={importFileInputRef} type="file" accept="application/json,.json" onChange={handleImportFile} style={{ display: "none" }}/>
-                    </div>
+  <div className="backup-actions-row">
+    <button type="button" className="primary-button" onClick={exportData}>
+      <Download size={18} />
+      XUẤT DỮ LIỆU (.JSON)
+    </button>
 
-                    <p className="backup-hint">
-                      File sao lưu chứa tài khoản, giao dịch và ngân sách hiện tại. Nên xuất file định kỳ để phòng mất dữ liệu, vì dữ liệu chỉ đang được lưu trên trình duyệt này.
-                    </p>
+    <button type="button" className="secondary-button" onClick={triggerImportFile}>
+      <Upload size={18} />
+      NHẬP DỮ LIỆU TỪ FILE
+    </button>
 
-                    {importMessage && (<div className={`profile-message ${importMessageType}`}>
-                        {importMessageType === "success" ? (<CheckCircle2 size={17}/>) : (<AlertTriangle size={17}/>)}
-                        <span>{importMessage}</span>
-                      </div>)}
-                  </section>
-                </div>
-              </>)}
+    <input
+      ref={importFileInputRef}
+      type="file"
+      accept="application/json,.json"
+      onChange={handleImportFile}
+      style={{ display: "none" }}
+    />
+  </div>
+
+  <p className="backup-hint">
+    File sao lưu chứa tài khoản, giao dịch và ngân sách hiện tại. Nên xuất file định kỳ để phòng mất dữ liệu, vì dữ liệu chỉ đang được lưu trên trình duyệt này.
+  </p>
+
+  {importMessage && (
+    <div className={`profile-message ${importMessageType}`}>
+      {importMessageType === "success" ? (
+        <CheckCircle2 size={17} />
+      ) : (
+        <AlertTriangle size={17} />
+      )}
+      <span>{importMessage}</span>
+    </div>
+  )}
+</section>
+</div>
+</>)}
 
             {/* =================================================
             TÀI KHOẢN
