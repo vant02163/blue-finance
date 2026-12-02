@@ -11,6 +11,7 @@ export default function AuthGate({ children }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -287,6 +288,7 @@ useEffect(() => {
       setPassword("");
       setConfirmPassword("");
       setShowPassword(false);
+      setShowConfirmPassword(false);
 
       setMode("login");
       setError("");
@@ -433,6 +435,7 @@ async function handleVerifyMFA(event) {
       setPassword("");
       setConfirmPassword("");
       setShowPassword(false);
+      setShowConfirmPassword(false);
       setError("");
       setMessage("Đã xác minh OTP. Vui lòng đặt mật khẩu mới.");
     } else {
@@ -831,7 +834,26 @@ if (
                           onClick={() => setShowPassword((value) => !value)}
                           aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
                         >
-                          {showPassword ? "Ẩn" : "Hiện"}
+                          {showPassword ? (
+                            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                              <path
+                                d="M3 3L21 21M10.6 10.6A2 2 0 0013.4 13.4M9.9 5.2A10.8 10.8 0 0112 5C17.5 5 21 12 21 12C20.3 13.4 19.3 14.7 18.1 15.7M6.2 6.2C4.2 7.6 3 10 3 12C3 12 6.5 19 12 19C13.4 19 14.7 18.6 15.8 17.9"
+                                stroke="currentColor"
+                                strokeWidth="1.7"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          ) : (
+                            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                              <path
+                                d="M3 12C3 12 6.5 5 12 5C17.5 5 21 12 21 12C21 12 17.5 19 12 19C6.5 19 3 12 3 12Z"
+                                stroke="currentColor"
+                                strokeWidth="1.7"
+                              />
+                              <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.7" />
+                            </svg>
+                          )}
                         </button>
                       </div>
                     </div>
@@ -841,13 +863,41 @@ if (
                       <div className="finance-input-wrap">
                         <input
                           id="finance-new-confirm-password"
-                          type={showPassword ? "text" : "password"}
+                          type={showConfirmPassword ? "text" : "password"}
                           placeholder="Nhập lại mật khẩu mới"
                           value={confirmPassword}
                           onChange={(event) => setConfirmPassword(event.target.value)}
                           autoComplete="new-password"
                           required
                         />
+                        <button
+                          type="button"
+                          className="finance-eye-button"
+                          onClick={() => setShowConfirmPassword((value) => !value)}
+                          aria-label={showConfirmPassword ? "Ẩn mật khẩu xác nhận" : "Hiện mật khẩu xác nhận"}
+                          title={showConfirmPassword ? "Ẩn mật khẩu xác nhận" : "Hiện mật khẩu xác nhận"}
+                        >
+                          {showConfirmPassword ? (
+                            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                              <path
+                                d="M3 3L21 21M10.6 10.6A2 2 0 0013.4 13.4M9.9 5.2A10.8 10.8 0 0112 5C17.5 5 21 12 21 12C20.3 13.4 19.3 14.7 18.1 15.7M6.2 6.2C4.2 7.6 3 10 3 12C3 12 6.5 19 12 19C13.4 19 14.7 18.6 15.8 17.9"
+                                stroke="currentColor"
+                                strokeWidth="1.7"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          ) : (
+                            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                              <path
+                                d="M3 12C3 12 6.5 5 12 5C17.5 5 21 12 21 12C21 12 17.5 19 12 19C6.5 19 3 12 3 12Z"
+                                stroke="currentColor"
+                                strokeWidth="1.7"
+                              />
+                              <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.7" />
+                            </svg>
+                          )}
+                        </button>
                       </div>
                     </div>
 
