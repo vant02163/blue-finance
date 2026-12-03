@@ -834,7 +834,7 @@ if (
                           onClick={() => setShowPassword((value) => !value)}
                           aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
                         >
-                          {showPassword ? (
+                          {!showPassword ? (
                             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                               <path
                                 d="M3 3L21 21M10.6 10.6A2 2 0 0013.4 13.4M9.9 5.2A10.8 10.8 0 0112 5C17.5 5 21 12 21 12C20.3 13.4 19.3 14.7 18.1 15.7M6.2 6.2C4.2 7.6 3 10 3 12C3 12 6.5 19 12 19C13.4 19 14.7 18.6 15.8 17.9"
@@ -877,7 +877,7 @@ if (
                           aria-label={showConfirmPassword ? "Ẩn mật khẩu xác nhận" : "Hiện mật khẩu xác nhận"}
                           title={showConfirmPassword ? "Ẩn mật khẩu xác nhận" : "Hiện mật khẩu xác nhận"}
                         >
-                          {showConfirmPassword ? (
+                          {!showConfirmPassword ? (
                             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                               <path
                                 d="M3 3L21 21M10.6 10.6A2 2 0 0013.4 13.4M9.9 5.2A10.8 10.8 0 0112 5C17.5 5 21 12 21 12C20.3 13.4 19.3 14.7 18.1 15.7M6.2 6.2C4.2 7.6 3 10 3 12C3 12 6.5 19 12 19C13.4 19 14.7 18.6 15.8 17.9"
@@ -1185,7 +1185,7 @@ if (
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
-                    {!showPassword ? (
+                    {showPassword ? (
                       <circle
                         cx="12"
                         cy="12"
@@ -1244,7 +1244,7 @@ if (
 
                   <input
                     id="finance-confirm-password"
-                    type={showPassword ? "text" : "password"}
+                    type={showConfirmPassword ? "text" : "password"}
                     placeholder="Nhập lại mật khẩu"
                     value={confirmPassword}
                     onChange={(event) =>
@@ -1253,6 +1253,31 @@ if (
                     autoComplete="new-password"
                     required
                   />
+                  <button
+                    type="button"
+                    className="finance-eye-button"
+                    onClick={() => setShowConfirmPassword((value) => !value)}
+                    aria-label={showConfirmPassword ? "Ẩn mật khẩu xác nhận" : "Hiện mật khẩu xác nhận"}
+                    title={showConfirmPassword ? "Ẩn mật khẩu xác nhận" : "Hiện mật khẩu xác nhận"}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M3 12C3 12 6.5 5 12 5C17.5 5 21 12 21 12C21 12 17.5 19 12 19C6.5 19 3 12 3 12Z"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      {showConfirmPassword ? (
+                        <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.7" />
+                      ) : (
+                        <>
+                          <path d="M9.9 9.9A3 3 0 0 0 14.1 14.1" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                          <path d="M3 3L21 21" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                        </>
+                      )}
+                    </svg>
+                  </button>
                 </div>
               </div>
             )}

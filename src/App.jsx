@@ -3045,7 +3045,7 @@ export default function App() {
         color: "inherit",
       }}
     >
-      {showNewPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+      {showNewPassword ? <Eye size={19} /> : <EyeOff size={19} />}
     </button>
   </div>
 </FormField>
@@ -3079,7 +3079,7 @@ export default function App() {
         color: "inherit",
       }}
     >
-      {showConfirmPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+      {showConfirmPassword ? <Eye size={19} /> : <EyeOff size={19} />}
     </button>
   </div>
 </FormField>
