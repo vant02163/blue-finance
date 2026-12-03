@@ -485,6 +485,7 @@ export default function App() {
         name: "",
         type: "bank",
         openingBalance: "",
+        date: todayString(),
     });
     /* =======================================================
        FORM NGÂN SÁCH
@@ -1295,17 +1296,23 @@ export default function App() {
             alert("Vui lòng nhập tên tài khoản.");
             return;
         }
+        if (!accountForm.date) {
+            alert("Vui lòng chọn ngày thêm tài khoản.");
+            return;
+        }
         const newAccount = {
             id: createId(),
             name: accountForm.name.trim(),
             type: accountForm.type,
             openingBalance: Number(accountForm.openingBalance || 0),
+            createdDate: accountForm.date,
         };
         setAccounts((old) => [...old, newAccount]);
         setAccountForm({
             name: "",
             type: "bank",
             openingBalance: "",
+            date: todayString(),
         });
         successSound();
     }
@@ -3185,6 +3192,13 @@ export default function App() {
                         </div>
                       </div>
 
+                      <FormField label="Ngày thêm tài khoản">
+                        <DatePicker customizable value={accountForm.date} onChange={(event) => setAccountForm((old) => ({
+                ...old,
+                date: event.target.value,
+            }))}/>
+                      </FormField>
+
                       <FormField label="Số dư ban đầu">
                         <MoneyInput placeholder="Nhập số dư ban đầu" value={accountForm.openingBalance} onValueChange={(next) => setAccountForm((old) => ({
                 ...old,
@@ -3221,6 +3235,9 @@ export default function App() {
                               <div className="acc-card-name">
                                 <strong>{account.name}</strong>
                                 <span className="acc-pill">{config.label}</span>
+                                <span className="acc-created-date">
+                                  Ngày thêm: {account.createdDate ? formatDate(account.createdDate) : "Chưa có thông tin"}
+                                </span>
                               </div>
 
                               <div className="acc-card-actions">
@@ -18741,6 +18758,7 @@ html[data-theme="dark"] .invest-cat-remove {
 .acc-card-name { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .acc-card-name strong { max-width: 100%; overflow: hidden; color: var(--text-heading); font-size: 15.5px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .acc-pill { padding: 2px 10px; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); border-radius: 999px; font-size: 11px; font-weight: 800; }
+.acc-created-date { color: var(--text-muted); font-size: 11px; font-weight: 600; }
 .acc-card-actions { display: flex; gap: 6px; }
 .acc-btn { display: grid; place-items: center; width: 34px; height: 34px; color: var(--text-muted); background: var(--bg-surface); border: 1px solid var(--border); border-radius: 11px; cursor: pointer; transition: 0.15s ease; }
 .acc-btn:hover { color: var(--c); border-color: var(--c); }
