@@ -5203,10 +5203,19 @@ function DatePicker({ value, onChange, className = "", placeholder = "dd/mm/yyyy
     for (let y = Math.min(thisYear - 30, draft.year); y <= Math.max(thisYear + 10, draft.year); y += 1) {
         draftYearOptions.push(y);
     }
+    // Luôn tính số ngày theo đúng tháng và năm đang chọn (bao gồm năm nhuận).
     const draftDaysInMonth = new Date(draft.year, draft.month, 0).getDate();
-    const draftDay = Math.min(draft.day, draftDaysInMonth);
+    const draftDay = Math.min(Math.max(1, Number(draft.day) || 1), draftDaysInMonth);
     const draftKey = `${draft.year}-${pad(draft.month)}-${pad(draftDay)}`;
     const draftWeekday = WEEK_FULL[(new Date(draft.year, draft.month - 1, draftDay).getDay() + 6) % 7];
+    function updateDraft(part, rawValue) {
+        setDraft((old) => {
+            const next = { ...old, [part]: Number(rawValue) };
+            const maxDay = new Date(next.year, next.month, 0).getDate();
+            next.day = Math.min(Math.max(1, Number(old.day) || 1), maxDay);
+            return next;
+        });
+    }
     function openCustom() {
         const base = value ? String(value) : todayKey;
         const [y, m, d] = base.split("-").map(Number);
@@ -5241,12 +5250,13 @@ function DatePicker({ value, onChange, className = "", placeholder = "dd/mm/yyyy
         };
     }, [open]);
     const cells = useMemo(() => {
-        const first = new Date(viewYear, viewMonth - 1, 1).getDay();
-        const start = first === 0 ? 6 : first - 1;
-        const days = new Date(viewYear, viewMonth, 0).getDate();
+        // viewMonth là tháng 1–12; Date tự xác định thứ và số ngày chính xác.
+        const firstDate = new Date(viewYear, viewMonth - 1, 1);
+        const firstDayOfWeek = (firstDate.getDay() + 6) % 7; // Thứ hai = 0, Chủ nhật = 6
+        const daysInViewMonth = new Date(viewYear, viewMonth, 0).getDate();
         return [
-            ...Array(start).fill(null),
-            ...Array.from({ length: days }, (_, i) => i + 1),
+            ...Array(firstDayOfWeek).fill(null),
+            ...Array.from({ length: daysInViewMonth }, (_, i) => i + 1),
         ];
     }, [viewYear, viewMonth]);
     function shiftMonth(step) {
@@ -5327,10 +5337,7 @@ function DatePicker({ value, onChange, className = "", placeholder = "dd/mm/yyyy
                     <label>
                       <span>Ngày</span>
 
-                      <select value={draftDay} onChange={(event) => setDraft({
-                        ...draft,
-                        day: Number(event.target.value),
-                    })}>
+                      <select value={draftDay} onChange={(event) => updateDraft("day", event.target.value)}>
                         {Array.from({ length: draftDaysInMonth }, (_, i) => i + 1).map((d) => (<option key={d} value={d}>
                             {d}
                           </option>))}
@@ -5340,10 +5347,7 @@ function DatePicker({ value, onChange, className = "", placeholder = "dd/mm/yyyy
                     <label>
                       <span>Tháng</span>
 
-                      <select value={draft.month} onChange={(event) => setDraft({
-                        ...draft,
-                        month: Number(event.target.value),
-                    })}>
+                      <select value={draft.month} onChange={(event) => updateDraft("month", event.target.value)}>
                         {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (<option key={m} value={m}>
                               {m}
                             </option>))}
@@ -5353,10 +5357,7 @@ function DatePicker({ value, onChange, className = "", placeholder = "dd/mm/yyyy
                     <label>
                       <span>Năm</span>
 
-                      <select value={draft.year} onChange={(event) => setDraft({
-                        ...draft,
-                        year: Number(event.target.value),
-                    })}>
+                      <select value={draft.year} onChange={(event) => updateDraft("year", event.target.value)}>
                         {draftYearOptions.map((y) => (<option key={y} value={y}>
                             {y}
                           </option>))}
@@ -5525,8 +5526,8 @@ const goalConfigs = {
     },
 };
 /* Ý nghĩa:
-   - "Khoản vay" (key lend): bạn đã vay của người khác  → thuộc ô PHẢI TRẢ
-   - "Khoản nợ"  (key owe) : người khác nợ bạn          → thuộc ô PHẢI THU
+   - "Khoản vay" (key lend): người khác vay tiền của bạn → thuộc ô PHẢI THU
+   - "Khoản nợ"  (key owe) : bạn vay tiền người khác     → thuộc ô PHẢI TRẢ
    Giữ nguyên key cũ để dữ liệu đã lưu không bị đổi. */
 const debtDirections = {
     lend: {
@@ -5536,15 +5537,15 @@ const debtDirections = {
         nameLabel: "Ai vay",
         namePlaceholder: "Ví dụ: Bạn Minh",
         totalLabel: "Số tiền",
-        doneLabel: "Đã trả",
+        doneLabel: "Đã thu hồi",
         dateLabel: "Ngày vay",
         addButton: "THÊM KHOẢN VAY",
-        remainLabel: "Còn phải trả",
-        actionLabel: "Ghi trả",
-        actionPlaceholder: "Số tiền trả",
+        remainLabel: "Còn phải thu",
+        actionLabel: "Ghi thu",
+        actionPlaceholder: "Số tiền thu",
         dateInfo: "Ngày vay",
-        actionDateLabel: "Ngày trả",
-        finished: "Đã trả hết",
+        actionDateLabel: "Ngày thu",
+        finished: "Đã thu đủ",
     },
     owe: {
         tag: "Khoản nợ",
@@ -5553,15 +5554,15 @@ const debtDirections = {
         nameLabel: "Nợ ai",
         namePlaceholder: "Ví dụ: Bạn Minh",
         totalLabel: "Số tiền",
-        doneLabel: "Đã thu hồi",
+        doneLabel: "Đã trả",
         dateLabel: "Ngày nợ",
         addButton: "THÊM KHOẢN NỢ",
-        remainLabel: "Còn phải thu",
-        actionLabel: "Ghi thu",
-        actionPlaceholder: "Số tiền thu",
+        remainLabel: "Còn phải trả",
+        actionLabel: "Ghi trả",
+        actionPlaceholder: "Số tiền trả",
         dateInfo: "Ngày nợ",
-        actionDateLabel: "Ngày thu",
-        finished: "Đã thu đủ",
+        actionDateLabel: "Ngày trả",
+        finished: "Đã trả hết",
     },
 };
 function getGoalLabels(kind, direction) {
@@ -5668,8 +5669,7 @@ function GoalLedger({ kind, items, setItems, categories = [], setCategories, pla
         setCatFilter("all");
         deleteSound();
     }
-    /* Trang Vay / Nợ: nút nào đang được chọn thì danh sách hiện theo nút đó
-       "pay" = Phải trả (các khoản vay) · "collect" = Phải thu (các khoản nợ) · "history" = Lịch sử */
+    /* Trang Vay / Nợ: "pay" = Phải trả (khoản nợ) · "collect" = Phải thu (khoản vay) · "history" = Lịch sử */
     const [tab, setTab] = useState("pay");
     /* Nhãn của form thay đổi theo chiều đang chọn (khoản vay / khoản nợ) */
     const formConfig = getGoalLabels(kind, form.direction);
@@ -5686,9 +5686,9 @@ function GoalLedger({ kind, items, setItems, categories = [], setCategories, pla
     const allTotals = sumBy(items);
     /* Chỉ những khoản CHƯA ghi xong mới nằm trong danh sách;
        khoản ghi xong tự chuyển sang Lịch sử */
-    /* Phải trả = khoản vay (bạn vay người khác) · Phải thu = khoản nợ (người khác nợ bạn) */
-    const payOpen = items.filter((item) => item.direction === "lend" && !isGoalFinished(item));
-    const collectOpen = items.filter((item) => (item.direction || "owe") === "owe" && !isGoalFinished(item));
+    /* Phải thu = khoản vay (người khác vay bạn) · Phải trả = khoản nợ (bạn nợ người khác) */
+    const collectOpen = items.filter((item) => item.direction === "lend" && !isGoalFinished(item));
+    const payOpen = items.filter((item) => (item.direction || "owe") === "owe" && !isGoalFinished(item));
     const finishedItems = items
         .filter(isGoalFinished)
         .sort((a, b) => getGoalLastDate(b).localeCompare(getGoalLastDate(a)));
@@ -5731,7 +5731,7 @@ function GoalLedger({ kind, items, setItems, categories = [], setCategories, pla
         ]);
         /* Thêm xong thì chuyển danh sách sang đúng loại vừa thêm */
         if (isDebt)
-            setTab(form.direction === "lend" ? "pay" : "collect");
+            setTab(form.direction === "lend" ? "collect" : "pay");
         else if (catFilter !== "all")
             setCatFilter(formCategory);
         setForm({ ...form, name: "", total: "", done: "", date: "", rate: "", term: "" });
@@ -6099,14 +6099,14 @@ function GoalLedger({ kind, items, setItems, categories = [], setCategories, pla
             key: "pay",
             label: "PHẢI TRẢ",
             value: formatMoney(payTotals.remain),
-            sub: `${payOpen.length} khoản vay chưa trả xong`,
+            sub: `${payOpen.length} khoản nợ chưa trả xong`,
             icon: ArrowUpCircle,
         },
         {
             key: "collect",
             label: "PHẢI THU",
             value: formatMoney(collectTotals.remain),
-            sub: `${collectOpen.length} khoản nợ chưa thu xong`,
+            sub: `${collectOpen.length} khoản vay chưa thu xong`,
             icon: ArrowDownCircle,
         },
         {
@@ -6121,16 +6121,16 @@ function GoalLedger({ kind, items, setItems, categories = [], setCategories, pla
         pay: {
             title: "Khoản phải trả",
             subtitle: "Các khoản bạn đã vay và chưa trả xong",
-            empty: "Chưa có khoản vay nào cần trả.",
+            empty: "Chưa có khoản nợ nào cần trả.",
             list: payOpen,
-            forced: "lend",
+            forced: "owe",
         },
         collect: {
             title: "Khoản phải thu",
-            subtitle: "Các khoản người khác nợ bạn và chưa thu xong",
-            empty: "Chưa có khoản nợ nào cần thu.",
+            subtitle: "Các khoản người khác vay bạn và chưa trả xong",
+            empty: "Chưa có khoản vay nào cần thu.",
             list: collectOpen,
-            forced: "owe",
+            forced: "lend",
         },
         history: {
             title: "Lịch sử",
